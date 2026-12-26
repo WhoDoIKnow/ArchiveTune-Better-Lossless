@@ -166,7 +166,7 @@ class ResolveModuleAudioUseCase @Inject constructor(
         if (!registry.enabled || registry.modules.none(InstalledModule::resolvesAudio) || id.isLocalMediaId()) return null
         val target = metadata ?: metadataRepository.get(id) ?: return null
         if (!target.eligible || target.title.isBlank() || target.artists.none(String::isNotBlank)) return null
-        return withTimeoutOrNull(30_000) {
+        return withTimeoutOrNull(60_000) {
             mutex.withLock {
                 try {
                 for (module in registry.modules.filter(InstalledModule::resolvesAudio)) {
@@ -183,7 +183,9 @@ class ResolveModuleAudioUseCase @Inject constructor(
                     var candidateCount = 0
                     try {
                         var completed = false
-                        val candidate = withTimeoutOrNull(15_000) {
+                        val moduleTimeoutMs =
+                            if (module.id == ModuleRepository.BUILT_IN_MONOCHROME_ID) 45_000L else 15_000L
+                        val candidate = withTimeoutOrNull(moduleTimeoutMs) {
                             ModuleRepository.validateConfiguration(module.manifest, module.configuration)
                             val tracks = repository.runtime.search(engineId(module), module.source, module.origin,
                                 ModuleTrackMatcher.query(target), module.configuration, target.moduleSong(id))

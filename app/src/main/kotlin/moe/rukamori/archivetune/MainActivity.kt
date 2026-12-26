@@ -290,6 +290,7 @@ import moe.rukamori.archivetune.ui.component.FloatingNavigationToolbar
 import moe.rukamori.archivetune.ui.component.IconButton
 import moe.rukamori.archivetune.ui.component.LocalBottomSheetPageState
 import moe.rukamori.archivetune.ui.component.LocalMenuState
+import moe.rukamori.archivetune.ui.component.MonochromeChallengeHost
 import moe.rukamori.archivetune.ui.component.NetworkStatusBanner
 import moe.rukamori.archivetune.ui.component.StarDialog
 import moe.rukamori.archivetune.ui.component.TopAppBarOverflowMenu
@@ -352,6 +353,7 @@ import moe.rukamori.archivetune.viewmodels.GatekeeperViewModel
 import moe.rukamori.archivetune.viewmodels.HomeViewModel
 import moe.rukamori.archivetune.viewmodels.MainMenuViewModel
 import moe.rukamori.archivetune.viewmodels.NetworkBannerViewModel
+import moe.rukamori.archivetune.modules.MonochromePlaybackSession
 import moe.rukamori.archivetune.viewmodels.NewsViewModel
 import moe.rukamori.archivetune.viewmodels.OnlineSearchViewModel
 import moe.rukamori.archivetune.viewmodels.WhatsNewState
@@ -379,6 +381,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var appLanguageSettings: AppLanguageSettingsUseCases
+
+    @Inject
+    lateinit var monochromeSession: MonochromePlaybackSession
 
     private lateinit var navController: NavHostController
     private var pendingIntent: Intent? = null
@@ -2752,6 +2757,15 @@ class MainActivity : ComponentActivity() {
                                         start = 16.dp,
                                         end = 16.dp,
                                     ).zIndex(10f),
+                        )
+
+                        MonochromeChallengeHost(
+                            session = monochromeSession,
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(16.dp)
+                                    .zIndex(20f),
                         )
                     }
 

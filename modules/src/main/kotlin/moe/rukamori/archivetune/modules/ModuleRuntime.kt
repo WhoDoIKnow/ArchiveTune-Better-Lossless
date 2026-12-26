@@ -361,6 +361,15 @@ class ModuleRuntime(context: Context, private val http: ModuleHttpClient) {
             engine.maxStackSize = 1024L * 1024
             engine.evaluationTimeoutMillis = 15_000
             engine.function("__moduleExtensionCall") { args -> extensionHost.invoke(args.firstOrNull()?.toString().orEmpty()) }
+            engine.asyncFunction<String, String>("__moduleMonochromeSession") { mode ->
+                try {
+                    ModuleHostServices.monochromeSessionProvider?.invoke(mode).orEmpty()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    ""
+                }
+            }
             engine.asyncFunction<String, String>("__moduleFetch") { json ->
                 try {
                     http.fetch(json, origin, namespace, extensionHost.networkPermissions, extensionHost.requestSigner) { status ->

@@ -3,6 +3,7 @@
  * Resolves tracks through the Monochrome proxy API and streams Hi-Res / lossless FLAC.
  */
 const MONOCHROME_ORIGIN = 'https://monochrome.st';
+const MONOCHROME_API_HOSTS = ['https://api.jukebox.work', 'https://apiv2.monochrome.st'];
 const MONOCHROME_HOSTS = ['https://qqdl.site', 'https://wolf.qqdl.site'];
 const MONOCHROME_USER_AGENT = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36';
 const MONOCHROME_HEADERS = {
@@ -12,8 +13,64 @@ const MONOCHROME_HEADERS = {
     'Accept': 'application/json, text/plain, */*',
 };
 const SEARCH_LIMIT = 20;
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const STREAM_CACHE_TTL_MS = 4 * 60 * 1000;
+const searchCache = new Map();
+const searchPending = new Map();
+const streamCache = new Map();
 const PLAYBACK_QUERY = 'audioquality=HI_RES_LOSSLESS&playbackmode=STREAM&assetpresentation=FULL';
 const URL_PRIORITY = ['flac', 'lossless', 'hi-res', 'hi_res', 'hires', '24bit', '24-bit', 'high'];
+
+function pruneCache(cache, limit) {
+    while (cache.size > limit) {
+        const oldest = cache.keys().next();
+        if (oldest.done) break;
+        cache.delete(oldest.value);
+    }
+}
+
+async function requestMonochromeSession(mode) {
+    try {
+        const bridge = globalThis.__moduleMonochromeSession;
+        if (typeof bridge !== 'function') return '';
+        const value = await bridge(String(mode));
+        return typeof value === 'string' ? value : '';
+    } catch (_) {
+        return '';
+    }
+}
+
+function warmMonochromeSession() {
+    try {
+        const bridge = globalThis.__moduleMonochromeSession;
+        if (typeof bridge !== 'function') return;
+        const pending = bridge('0');
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+    } catch (_) { /* native bridge unavailable */ }
+}
+
+async function fetchJsonFromApi(url) {
+    const response = await fetch(url, { method: 'GET', headers: requestHeaders() });
+    if (!response.ok) {
+        const error = new Error('Monochrome request failed with HTTP ' + response.status);
+        error.status = response.status;
+        throw error;
+    }
+    const text = await response.text();
+    const trimmed = String(text || '').trim();
+    if (trimmed.length === 0 || trimmed.charAt(0) === '<') {
+        throw new Error('Monochrome returned a non-JSON response');
+    }
+    try {
+        return JSON.parse(trimmed);
+    } catch (_) {
+        throw new Error('Monochrome returned invalid JSON');
+    }
+}
+
+function audioHeaders() {
+    return requestHeaders({ 'Accept': '*/*' });
+}
 
 function requestHeaders(extra) {
     const headers = Object.assign({}, MONOCHROME_HEADERS);
@@ -194,20 +251,29 @@ function findTracksInPayload(payload) {
 
 function normalizeTrack(track) {
     const id = cleanText(
-        track.id !== undefined ? track.id
-            : track.trackId !== undefined ? track.trackId
+        track.trackId !== undefined ? track.trackId
+            : track.id !== undefined ? track.id
                 : track.track_id !== undefined ? track.track_id : track.urn,
     );
     if (!id) return null;
     const title = cleanText(track.title || track.name || track.trackTitle);
     if (!title) return null;
-    let artists = artistNames(track.artists);
+    let artists = [];
+    if (Array.isArray(track.artistNames) && track.artistNames.length > 0) {
+        artists = artistNames(track.artistNames);
+    }
+    if (artists.length === 0) artists = artistNames(track.artists);
     if (artists.length === 0) artists = artistNames(track.artist !== undefined ? track.artist : track.performer);
     if (artists.length === 0 && track.artist && typeof track.artist === 'object') {
         artists = artistNames(track.artist.name);
     }
     if (artists.length === 0) artists = [''];
-    const album = albumTitle(track.album !== undefined ? track.album : track.albumTitle);
+    const album = albumTitle(
+        track.album !== undefined ? track.album
+            : track.albumTitle !== undefined ? track.albumTitle
+                : track.releaseTitle !== undefined ? track.releaseTitle
+                    : track.release && typeof track.release === 'object' ? track.release.title : '',
+    );
     const durationMs = parseDurationMs(track);
     const explicit = parseExplicit(track);
     const isrc = cleanText(track.isrc || track.isrcCode || (track.attributes ? track.attributes.isrc : '')) || null;
@@ -235,11 +301,42 @@ function normalizeSearchResult(payload) {
 async function searchTracks(query, _limit) {
     const text = cleanText(query);
     if (!text) return { tracks: [] };
-    const path = '/api/v1/search/tracks?query=' + encodeURIComponent(text) + '&limit=' + SEARCH_LIMIT;
-    const result = await fetchJsonFromHosts(path);
-    const normalized = normalizeSearchResult(result.data);
-    if (normalized === null) throw new Error('Monochrome search response did not contain tracks');
-    return normalized;
+    const cacheKey = text.toLowerCase();
+    const cached = searchCache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) return cached.value;
+    const pending = searchPending.get(cacheKey);
+    if (pending) return pending;
+    // Start obtaining the playback session in the background while the user browses results.
+    warmMonochromeSession();
+    const task = (async () => {
+        const paths = [
+            '/catalog/search/tracks?q=' + encodeURIComponent(text) + '&limit=' + SEARCH_LIMIT,
+            '/catalog/search?q=' + encodeURIComponent(text),
+        ];
+        let lastError = null;
+        for (const host of MONOCHROME_API_HOSTS) {
+            for (const path of paths) {
+                try {
+                    const data = await fetchJsonFromApi(host + path);
+                    const normalized = normalizeSearchResult(data);
+                    if (normalized !== null) return normalized;
+                    lastError = new Error('Monochrome search response did not contain tracks');
+                } catch (error) {
+                    lastError = error;
+                }
+            }
+        }
+        throw lastError || new Error('Monochrome search failed');
+    })();
+    searchPending.set(cacheKey, task);
+    try {
+        const value = await task;
+        searchCache.set(cacheKey, { value, expires: Date.now() + SEARCH_CACHE_TTL_MS });
+        pruneCache(searchCache, 64);
+        return value;
+    } finally {
+        searchPending.delete(cacheKey);
+    }
 }
 
 function resolveUrl(value, base) {
@@ -778,7 +875,7 @@ async function resolveFromPayload(payload, host, quality, trackId) {
     return null;
 }
 
-async function getTrackStreamUrl(trackId, quality, _context) {
+async function legacyGetTrackStreamUrl(trackId, quality, _context) {
     const id = cleanText(trackId);
     if (!id) throw new Error('Missing Monochrome track id');
     const requestedQuality = cleanText(quality).toUpperCase() || 'HI_RES_LOSSLESS';
@@ -815,11 +912,119 @@ async function getTrackStreamUrl(trackId, quality, _context) {
     throw lastError || new Error('Could not resolve a Monochrome FLAC stream');
 }
 
+function streamQualityQuery(quality) {
+    const q = cleanText(quality).toUpperCase();
+    if (q === 'LOW') return 'low';
+    if (q === 'HIGH') return 'high';
+    return 'lossless';
+}
+
+async function fetchPlayGrant(host, trackId, query, token) {
+    const url =
+        host +
+        '/v2/play/' +
+        encodeURIComponent(trackId) +
+        '?q=' +
+        query +
+        (token ? '&s=' + encodeURIComponent(token) : '');
+    const response = await fetch(url, { method: 'GET', headers: requestHeaders() });
+    if (response.status === 401) return { sessionRequired: true };
+    if (!response.ok) {
+        const error = new Error('Monochrome playback failed with HTTP ' + response.status);
+        error.status = response.status;
+        throw error;
+    }
+    const text = await response.text();
+    const trimmed = String(text || '').trim();
+    if (trimmed.length === 0 || trimmed.charAt(0) === '<') {
+        throw new Error('Monochrome returned a non-JSON playback response');
+    }
+    let data;
+    try {
+        data = JSON.parse(trimmed);
+    } catch (_) {
+        throw new Error('Monochrome returned invalid playback JSON');
+    }
+    const rawUrl = cleanText(data && (data.url || (data.data && data.data.url)));
+    if (!rawUrl) throw new Error('Monochrome playback response did not contain a stream URL');
+    const streamUrl = resolveUrl(rawUrl, host);
+    if (!/^https?:\/\//i.test(streamUrl)) {
+        throw new Error('Monochrome playback response did not contain a valid stream URL');
+    }
+    return { data: data || {}, streamUrl };
+}
+
+function buildStreamResult(data, streamUrl, query, requestedQuality) {
+    const format = cleanText(data.format || data.codec || '').toLowerCase();
+    const lossless = data.lossless === true || format.indexOf('flac') >= 0 || query === 'lossless';
+    const mimeType = lossless
+        ? 'audio/flac'
+        : format.indexOf('mp4') >= 0 || format.indexOf('aac') >= 0
+          ? 'audio/mp4'
+          : format.indexOf('mpeg') >= 0 || format.indexOf('mp3') >= 0
+            ? 'audio/mpeg'
+            : 'audio/flac';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const exp = Number(data.exp);
+    const expiresInSeconds =
+        Number.isFinite(exp) && exp > nowSec ? Math.max(30, Math.min(3600, Math.round(exp - nowSec))) : 300;
+    const output = {
+        streamUrl,
+        headers: audioHeaders(),
+        provider: 'Monochrome',
+        variant: requestedQuality || (query === 'lossless' ? 'HI_RES_LOSSLESS' : query.toUpperCase()),
+        mimeType,
+        codecs: format || (mimeType === 'audio/flac' ? 'flac' : ''),
+        expiresInSeconds,
+    };
+    if (!output.codecs) delete output.codecs;
+    const bitrate = Number(data.bitrate);
+    if (Number.isFinite(bitrate) && bitrate > 0) {
+        output.bitrate = bitrate >= 10000 ? Math.round(bitrate / 1000) : Math.round(bitrate);
+    }
+    return output;
+}
+
+async function getTrackStreamUrl(trackId, quality, _context) {
+    const id = cleanText(trackId);
+    if (!id) throw new Error('Missing Monochrome track id');
+    const requestedQuality = cleanText(quality).toUpperCase() || 'HI_RES_LOSSLESS';
+    const query = streamQualityQuery(requestedQuality);
+    const cacheKey = id + '|' + query;
+    const cached = streamCache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) {
+        return Object.assign({}, cached.value, { headers: Object.assign({}, cached.value.headers) });
+    }
+    let lastError = null;
+    for (const host of MONOCHROME_API_HOSTS) {
+        try {
+            let token = await requestMonochromeSession('1');
+            let grant = await fetchPlayGrant(host, id, query, token);
+            if (grant.sessionRequired) {
+                token = await requestMonochromeSession('2');
+                grant = await fetchPlayGrant(host, id, query, token);
+            }
+            if (grant.sessionRequired) {
+                lastError = new Error('Monochrome playback session was rejected');
+                continue;
+            }
+            const stream = buildStreamResult(grant.data, grant.streamUrl, query, requestedQuality);
+            const ttl = Math.max(15_000, Math.min(STREAM_CACHE_TTL_MS, stream.expiresInSeconds * 1000 - 10_000));
+            streamCache.set(cacheKey, { value: stream, expires: Date.now() + ttl });
+            pruneCache(streamCache, 64);
+            return stream;
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    throw lastError || new Error('Could not resolve a Monochrome FLAC stream');
+}
+
 module.exports = {
     id: 'c5c1d2b4-6f4a-4d7e-9b2c-8a7f1e3d5a90',
     name: 'Monochrome',
     displayName: 'Monochrome',
-    version: '1.0.0',
+    version: '1.0.1',
     author: 'monochrome-music',
     description: 'Stream Hi-Res and lossless FLAC tracks matched through the Monochrome proxy API.',
     homepage: MONOCHROME_ORIGIN,

@@ -756,6 +756,11 @@
     <string name="usb_bit_perfect_status_no_volume">%1$s has no hardware volume control. Allow DACs without volume control to use it. Playback uses standard output.</string>
     <string name="usb_bit_perfect_status_fallback">%1$s can\'t play this track bit-perfect. Playback uses standard output.</string>
     <string name="usb_bit_perfect_status_not_bit_perfect">Not bit-perfect: %1$s</string>
+    <string name="monochrome_challenge_title">Quick check before playback</string>
+    <string name="monochrome_challenge_failed_title">Playback check failed</string>
+    <string name="monochrome_challenge_failed_body">Monochrome needs a quick browser check to unlock lossless playback. Check your connection and try again.</string>
+    <string name="monochrome_challenge_dismiss">Dismiss</string>
+    <string name="monochrome_challenge_retry">Try again</string>
     <string name="pause_on_device_mute">Pause when device volume is 0</string>
     <string name="pause_on_device_mute_desc">Pause at zero volume, explain play attempts, and resume when volume increases</string>
     <string name="device_mute_recovery_volume">Increase volume from 0</string>

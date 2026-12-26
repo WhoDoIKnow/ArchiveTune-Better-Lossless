@@ -102,7 +102,7 @@ class BitPerfectOutput
     ) {
         private val appContext = context.applicationContext
         private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         @Volatile
         private var volumeFraction: Float = currentMediaFraction()
