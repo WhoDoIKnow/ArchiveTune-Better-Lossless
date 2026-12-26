@@ -63,6 +63,10 @@ include(":shazamkit")
 include(":spotifycore")
 include(":morideobfuscator")
 include(":modules")
+include(":usbdac")
+project(":usbdac").projectDir = file("libs/usbdac/android/usbdac")
+include(":usbdac-media3")
+project(":usbdac-media3").projectDir = file("libs/usbdac/android/usbdac-media3")
 
 // Use a local copy of NewPipe Extractor by uncommenting the lines below.
 // We assume, that ArchiveTune and NewPipe Extractor have the same parent directory.

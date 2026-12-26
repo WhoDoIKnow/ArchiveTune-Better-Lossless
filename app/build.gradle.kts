@@ -72,6 +72,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
 
         val lastfmApiKey =
             localProperties.getProperty("LASTFM_API_KEY")
@@ -392,6 +395,8 @@ dependencies {
     implementation(project(":spotifycore"))
     implementation(project(":morideobfuscator"))
     implementation(project(":modules"))
+    implementation(project(":usbdac"))
+    implementation(project(":usbdac-media3"))
     implementation("androidx.media3:media3-exoplayer-dash:${libs.versions.media3.get()}")
     implementation("com.materialkolor:material-kolor:5.0.1")
 

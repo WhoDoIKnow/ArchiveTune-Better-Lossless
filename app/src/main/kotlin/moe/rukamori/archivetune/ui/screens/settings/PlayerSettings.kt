@@ -70,6 +70,7 @@ import moe.rukamori.archivetune.constants.UsbBitPerfectFixedVolumeKey
 import moe.rukamori.archivetune.constants.UsbBitPerfectKey
 import moe.rukamori.archivetune.constants.UsbDacVolumeKey
 import moe.rukamori.archivetune.constants.WakelockKey
+import moe.rukamori.archivetune.playback.bitperfect.BitPerfectConnectionState
 import moe.rukamori.archivetune.playback.bitperfect.BitPerfectFallback
 import moe.rukamori.archivetune.playback.bitperfect.BitPerfectOutput
 import moe.rukamori.archivetune.playback.bitperfect.BitPerfectStatus
@@ -501,18 +502,30 @@ fun PlayerSettings(navController: NavController) {
 
                 item(visible = usbDirectDriverActive) {
                     val context = LocalContext.current
+                    val service = LocalPlayerConnection.current?.service
+                    val liveStatus = service?.bitPerfectStatus?.collectAsStateWithLifecycle()?.value
                     val volumeText =
                         remember(context) {
                             { value: Int -> context.getString(R.string.percentage_format, value) }
                         }
+                    val displayedVolume =
+                        when {
+                            usbBitPerfectFixedVolume -> 100
+                            liveStatus != null -> liveStatus.volumePercent
+                            else -> usbDacVolume
+                        }
                     NumberPickerPreference(
                         title = { Text(stringResource(R.string.usb_dac_volume)) },
                         icon = { Icon(painterResource(R.drawable.volume_up), null) },
-                        value = usbDacVolume,
-                        onValueChange = onUsbDacVolumeChange,
+                        value = displayedVolume,
+                        onValueChange = { value ->
+                            onUsbDacVolumeChange(value)
+                            service?.setDirectUsbVolumePercent(value)
+                        },
                         minValue = 0,
                         maxValue = 100,
                         valueText = volumeText,
+                        isEnabled = !usbBitPerfectFixedVolume,
                     )
                 }
 
@@ -703,6 +716,8 @@ private fun UsbBitPerfectStatusPreference() {
         when {
             dacName == null -> stringResource(R.string.usb_bit_perfect_status_no_dac)
             status.permissionRequired -> stringResource(R.string.usb_bit_perfect_status_permission, dacName)
+            status.connectionState == BitPerfectConnectionState.LOST ->
+                stringResource(R.string.usb_bit_perfect_status_fallback, dacName)
             status.active -> {
                 val sampleRate =
                     if (status.sampleRateHz % 1000 == 0) {
@@ -710,12 +725,19 @@ private fun UsbBitPerfectStatusPreference() {
                     } else {
                         String.format(Locale.getDefault(), "%.1f", status.sampleRateHz / 1000f)
                     }
-                stringResource(
-                    if (status.exact) R.string.usb_bit_perfect_status_active else R.string.usb_bit_perfect_status_inexact,
-                    dacName,
-                    sampleRate,
-                    status.outputBits,
-                )
+                val base =
+                    stringResource(
+                        if (status.exact) R.string.usb_bit_perfect_status_active else R.string.usb_bit_perfect_status_inexact,
+                        dacName,
+                        sampleRate,
+                        status.outputBits,
+                    )
+                val blocker = status.bitPerfectBlockerDescription
+                if (status.bitPerfect == false && !blocker.isNullOrBlank()) {
+                    base + "\n" + stringResource(R.string.usb_bit_perfect_status_not_bit_perfect, blocker)
+                } else {
+                    base
+                }
             }
             status.fallback == BitPerfectFallback.NO_HARDWARE_VOLUME ->
                 stringResource(R.string.usb_bit_perfect_status_no_volume, dacName)

@@ -41,6 +41,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.PowerManager
 import android.util.LruCache
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.snapshotFlow
@@ -98,6 +99,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import dagger.hilt.android.AndroidEntryPoint
+import dev.usbdac.media3.DacVolumePlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -457,6 +459,12 @@ class MusicService :
     val bitPerfectStatus get() = bitPerfectOutput.status
 
     fun requestBitPerfectUsbPermission() = bitPerfectOutput.requestUsbPermission()
+
+    fun handleDirectUsbVolumeKey(event: KeyEvent): Boolean = bitPerfectOutput.handleVolumeKey(event)
+
+    fun setDirectUsbVolumePercent(percent: Int) {
+        bitPerfectOutput.setDeviceVolume(percent.coerceIn(0, 100) / 100f)
+    }
 
     fun refreshActiveDevice() = audioOutputResolver.refresh()
 
@@ -1264,7 +1272,6 @@ class MusicService :
             reportException(e)
         }
 
-        bitPerfectOutput.setDeviceVolume(dataStore.get(UsbDacVolumeKey, DEFAULT_USB_DAC_VOLUME_PERCENT) / 100f)
         bitPerfectOutput.configure(
             enabled = dataStore.get(UsbBitPerfectKey, false),
             driver = dataStore[UsbBitPerfectDriverKey].toEnum(UsbBitPerfectDriver.ANDROID),
@@ -1387,7 +1394,13 @@ class MusicService :
             carMediaButtonPreferences = ::buildAndroidAutoButtons
             adoptQueueContinuation = ::adoptQueueContinuation
         }
-        val mediaSessionBuilder = MediaLibrarySession.Builder(this, MediaSessionNavigationPlayer(player), mediaLibrarySessionCallback)
+        val mediaSessionPlayer =
+            DacVolumePlayer(
+                MediaSessionNavigationPlayer(player),
+                bitPerfectOutput.dacVolume,
+                scope,
+            )
+        val mediaSessionBuilder = MediaLibrarySession.Builder(this, mediaSessionPlayer, mediaLibrarySessionCallback)
             .setBitmapLoader(CoilBitmapLoader(this, scope))
         if (BuildConfig.DEVICE != "automotive") {
             mediaSessionBuilder.setSessionActivity(
@@ -1595,12 +1608,13 @@ class MusicService :
                 }
             }
 
-        dataStore.data
-            .map { (it[UsbDacVolumeKey] ?: DEFAULT_USB_DAC_VOLUME_PERCENT).coerceIn(0, 100) }
-            .distinctUntilChanged()
-            .collectLatest(scope) { percent ->
-                bitPerfectOutput.setDeviceVolume(percent / 100f)
+        bitPerfectOutput.volumePercent.collect(scope) { percent ->
+            dataStore.edit { preferences ->
+                if (preferences[UsbDacVolumeKey] != percent) {
+                    preferences[UsbDacVolumeKey] = percent
+                }
             }
+        }
 
         bitPerfectOutput.events.collect(scope) { event ->
             updateAudioBecomingNoisyHandling()

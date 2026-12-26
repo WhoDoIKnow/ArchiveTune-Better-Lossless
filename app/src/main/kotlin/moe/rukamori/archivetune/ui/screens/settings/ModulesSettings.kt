@@ -414,7 +414,9 @@ private fun ModuleCard(
                     ModuleMenuItem(R.string.modules_move_down, R.drawable.arrow_downward, row.position < model.rows.size, onAction, ModuleSettingsAction.Move(row.id, 1))
                     ModuleMenuItem(R.string.modules_check, R.drawable.check, true, onAction, ModuleSettingsAction.Check(row.id))
                     ModuleMenuItem(R.string.modules_check_update, R.drawable.update, row.canUpdate, onAction, ModuleSettingsAction.Update(row.id))
-                    ModuleMenuItem(R.string.modules_remove, R.drawable.delete, true, onAction, ModuleSettingsAction.Remove(row.id, false))
+                    if (!row.builtIn) {
+                        ModuleMenuItem(R.string.modules_remove, R.drawable.delete, true, onAction, ModuleSettingsAction.Remove(row.id, false))
+                    }
                 }
                 Switch(row.enabled, remember(row.id, onAction) { { onAction(ModuleSettingsAction.Enable(row.id, it)) } },
                     enabled = model.busy == null,

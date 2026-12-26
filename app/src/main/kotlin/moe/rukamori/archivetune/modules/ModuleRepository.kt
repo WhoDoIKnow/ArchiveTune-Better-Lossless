@@ -58,7 +58,7 @@ data class SavedModuleCatalog(
 )
 
 data class ModuleRegistry(
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
     val modules: List<InstalledModule> = emptyList(),
     val catalogs: List<SavedModuleCatalog> = emptyList(),
     val revision: String = UUID.randomUUID().toString(),
@@ -75,13 +75,14 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
     private val mutex = Mutex()
     private val keyLock = Any()
     private val mutableState = MutableStateFlow<ModuleRegistry?>(null)
+    private var builtInCache: Pair<String, ModuleManifest>? = null
     val state = mutableState.asStateFlow()
     val http = ModuleHttpClient(ModuleNetworkPolicy.client(streaming = false))
     val runtime = ModuleRuntime(context, http)
 
     suspend fun snapshot(): ModuleRegistry = withContext(Dispatchers.IO) {
         mutex.withLock {
-            mutableState.value ?: read().also { mutableState.value = it }
+            mutableState.value ?: withBuiltIn(read()).also { mutableState.value = it }
         }
     }
 
@@ -103,7 +104,11 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
     }
 
     suspend fun removeModule(id: String) {
-        change { it.copy(modules = it.modules.filterNot { module -> module.id == id }) }
+        change { registry ->
+            val target = registry.modules.firstOrNull { module -> module.id == id }
+            if (target != null && isBuiltIn(target)) throw ModuleException(ModuleFailure.UNSUPPORTED)
+            registry.copy(modules = registry.modules.filterNot { module -> module.id == id })
+        }
         runtime.forget(id)
     }
 
@@ -254,8 +259,8 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
 
     private suspend fun change(replacement: ModuleRegistry? = null, transform: (ModuleRegistry) -> ModuleRegistry) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = replacement ?: mutableState.value ?: read()
-            val next = transform(current).copy(revision = UUID.randomUUID().toString())
+            val current = withBuiltIn(replacement ?: mutableState.value ?: read())
+            val next = withBuiltIn(transform(current)).copy(revision = UUID.randomUUID().toString())
             if (next.modules.size > 256 || next.catalogs.size > 128) throw ModuleException(ModuleFailure.INVALID_DOCUMENT)
             val bytes = encode(next, portable = false).toString().toByteArray()
             if (bytes.size > MAX_REGISTRY_BYTES) throw ModuleException(ModuleFailure.INVALID_DOCUMENT)
@@ -266,6 +271,49 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
             mutableState.value = next
         }
     }
+
+    private suspend fun builtInProvider(): Pair<String, ModuleManifest> {
+        builtInCache?.let { return it }
+        val source = withContext(Dispatchers.IO) {
+            context.assets.open(BUILT_IN_MONOCHROME_ASSET).bufferedReader().use { it.readText() }
+        }
+        if (source.length > ModuleSourceDecoder.MAX_SOURCE_BYTES) throw ModuleException(ModuleFailure.INVALID_DOCUMENT)
+        val manifest = runtime.inspect(source, BUILT_IN_MONOCHROME_ORIGIN)
+        if (manifest.id != BUILT_IN_MONOCHROME_ID) throw ModuleException(ModuleFailure.INVALID_DOCUMENT)
+        return (source to manifest).also { builtInCache = it }
+    }
+
+    private suspend fun withBuiltIn(registry: ModuleRegistry): ModuleRegistry {
+        val (source, manifest) = builtInProvider()
+        val index = registry.modules.indexOfFirst(::isBuiltIn)
+        val existing = registry.modules.getOrNull(index)
+        val unchanged = existing != null &&
+            existing.id == BUILT_IN_MONOCHROME_ID &&
+            existing.source == source &&
+            existing.manifest == manifest &&
+            existing.origin == BUILT_IN_MONOCHROME_ORIGIN &&
+            existing.updateUrl.isEmpty()
+        if (unchanged) return registry
+        val builtIn = InstalledModule(
+            id = BUILT_IN_MONOCHROME_ID,
+            manifest = manifest,
+            source = source,
+            origin = BUILT_IN_MONOCHROME_ORIGIN,
+            enabled = existing?.enabled ?: true,
+            configuration = existing?.configuration.orEmpty(),
+            revision = if (existing != null && existing.source == source && existing.manifest == manifest) existing.revision else UUID.randomUUID().toString(),
+            updateUrl = "",
+            metadata = existing?.metadata,
+        )
+        return if (index < 0) {
+            registry.copy(modules = listOf(builtIn) + registry.modules)
+        } else {
+            registry.copy(modules = registry.modules.toMutableList().apply { set(index, builtIn) })
+        }
+    }
+
+    private fun isBuiltIn(module: InstalledModule): Boolean =
+        module.id == BUILT_IN_MONOCHROME_ID || module.manifest.id == BUILT_IN_MONOCHROME_ID
 
     private fun read(): ModuleRegistry {
         if (!storage.baseFile.exists() && !File(storage.baseFile.path + ".bak").exists()) return ModuleRegistry()
@@ -304,7 +352,7 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
         val modules = root.getJSONArray("modules")
         val catalogs = root.getJSONArray("catalogs")
         if (modules.length() > (if (allowRepeatedInstallations) 2048 else 256) || catalogs.length() > 128) throw ModuleException(ModuleFailure.INVALID_DOCUMENT)
-        return ModuleRegistry(root.optBoolean("enabled"), (0 until modules.length()).map { index ->
+        return ModuleRegistry(root.optBoolean("enabled", true), (0 until modules.length()).map { index ->
             val item = modules.getJSONObject(index)
             val id = UUID.fromString(item.getString("id")).toString()
             val manifest = ModuleManifest.parse(item.getJSONObject("manifest"))
@@ -375,7 +423,12 @@ class ModuleRepository @Inject constructor(@ApplicationContext private val conte
     companion object {
         const val BACKUP_ENTRY = "modules.json"
         const val MAX_REGISTRY_BYTES = 32 * 1024 * 1024
+        const val BUILT_IN_MONOCHROME_ID = "c5c1d2b4-6f4a-4d7e-9b2c-8a7f1e3d5a90"
+        const val BUILT_IN_MONOCHROME_ORIGIN = "https://monochrome.st"
+        private const val BUILT_IN_MONOCHROME_ASSET = "monochrome-provider.js"
         private const val KEY_ALIAS = "module_configuration_v1"
+
+        fun isBuiltInModule(id: String): Boolean = id == BUILT_IN_MONOCHROME_ID
 
         fun validateConfiguration(manifest: ModuleManifest, values: Map<String, String>) {
             manifest.requireCompatible(BuildConfig.VERSION_NAME)

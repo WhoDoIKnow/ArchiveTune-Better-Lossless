@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
@@ -596,6 +597,22 @@ class MainActivity : ComponentActivity() {
         if (hasFocus && immersiveStatusBarsHidden) {
             setStatusBarsHidden(true)
         }
+    }
+
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (playerConnection?.service?.handleDirectUsbVolumeKey(event) == true) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (playerConnection?.service?.handleDirectUsbVolumeKey(event) == true) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun attachBaseContext(newBase: Context) {
