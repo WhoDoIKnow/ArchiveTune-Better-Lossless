@@ -113,9 +113,6 @@ class BitPerfectOutput
         @Volatile
         private var lastSyncedSystemVolumeIndex: Int = lastObservedSystemVolumeIndex
 
-        @Volatile
-        private var lastVolumeRequestAtMs: Long = 0L
-
         private val _volumePercent = MutableStateFlow(percentOf(volumeFraction))
         val volumePercent: StateFlow<Int> = _volumePercent.asStateFlow()
 
@@ -280,6 +277,13 @@ class BitPerfectOutput
          * output stays at 100% and this call is ignored.
          */
         fun setDeviceVolume(fraction: Float) {
+            applyDeviceVolume(fraction, syncSystemVolume = true)
+        }
+
+        private fun applyDeviceVolume(
+            fraction: Float,
+            syncSystemVolume: Boolean,
+        ) {
             if (driver == UsbBitPerfectDriver.DIRECT && allowFixedVolume) return
             val clamped = fraction.coerceIn(0f, 1f)
             volumeFraction = clamped
@@ -287,7 +291,7 @@ class BitPerfectOutput
             _volumePercent.value = logicalPercent
             if (driver == UsbBitPerfectDriver.DIRECT && !allowFixedVolume) {
                 applyFractionToActive(clamped)
-                syncSystemMediaVolume(logicalPercent)
+                if (syncSystemVolume) syncSystemMediaVolume(logicalPercent)
             }
             _status.update {
                 it.copy(
@@ -624,7 +628,6 @@ class BitPerfectOutput
             if (!enabled || driver != UsbBitPerfectDriver.DIRECT || allowFixedVolume) return
             if (transport.dacVolume == null) return
             if (!fraction.isFinite()) return
-            if (SystemClock.elapsedRealtime() - lastVolumeRequestAtMs < VOLUME_ECHO_WINDOW_MS) return
             val clamped = fraction.toFloat().coerceIn(0f, 1f)
             if (abs(clamped - volumeFraction) <= VOLUME_SYNC_TOLERANCE) return
             volumeFraction = clamped
@@ -662,7 +665,6 @@ class BitPerfectOutput
                 _dacVolume.value = volume
                 runCatching { transport.setSoftwareGain(1f) }
                 runCatching { volume.setFraction(volumeFraction.toDouble()) }
-                lastVolumeRequestAtMs = SystemClock.elapsedRealtime()
             } else {
                 _dacVolume.value = null
                 runCatching { transport.setSoftwareGain(softwareGainFor(volumeFraction)) }
@@ -677,7 +679,6 @@ class BitPerfectOutput
                 _dacVolume.value = volume
                 runCatching { transport.setSoftwareGain(1f) }
                 runCatching { volume.setFraction(fraction.toDouble()) }
-                lastVolumeRequestAtMs = SystemClock.elapsedRealtime()
             } else {
                 _dacVolume.value = null
                 runCatching { transport.setSoftwareGain(softwareGainFor(fraction)) }
@@ -729,7 +730,7 @@ class BitPerfectOutput
             if (index == lastSyncedSystemVolumeIndex) return
             lastSyncedSystemVolumeIndex = NO_VOLUME_INDEX
             if (!enabled || driver != UsbBitPerfectDriver.DIRECT || allowFixedVolume) return
-            setDeviceVolume(index.toFloat() / max)
+            applyDeviceVolume(index.toFloat() / max, syncSystemVolume = false)
         }
 
         private fun syncSystemMediaVolume(percent: Int) {
@@ -869,7 +870,6 @@ class BitPerfectOutput
             private const val DEFAULT_VOLUME_FRACTION = 0.25f
             private const val DEFAULT_DEVICE_NAME = "USB"
             private const val VOLUME_KEY_STEPS = 16
-            private const val VOLUME_ECHO_WINDOW_MS = 750L
             private const val VOLUME_SYNC_TOLERANCE = 0.005f
             private const val SOFTWARE_GAIN_FLOOR_DB = -60.0
 
