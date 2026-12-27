@@ -63,7 +63,8 @@ object Updater {
     private val releaseRepo: String
         get() = BuildConfig.RELEASE_GITHUB_REPO
 
-    private const val CommitHistoryBaseUrl = "https://api.github.com/repos/rukamori/ArchiveTune"
+    private val CommitHistoryBaseUrl: String
+        get() = "https://api.github.com/repos/$releaseOwner/$releaseRepo"
 
     private val stableReleaseBaseUrl: String
         get() = "https://github.com/$releaseOwner/$releaseRepo/releases"
@@ -261,10 +262,13 @@ object Updater {
         val assets = item.optJSONArray("assets")
         val asset =
             assets?.let { releaseAssets ->
-                (0 until releaseAssets.length())
-                    .asSequence()
-                    .mapNotNull(releaseAssets::optJSONObject)
-                    .firstOrNull { asset -> asset.optString("name") == expectedArtifactName }
+                val entries =
+                    (0 until releaseAssets.length())
+                        .asSequence()
+                        .mapNotNull(releaseAssets::optJSONObject)
+                        .toList()
+                entries.firstOrNull { asset -> asset.optString("name") == expectedArtifactName }
+                    ?: entries.firstOrNull { asset -> asset.optString("name").endsWith(".apk", ignoreCase = true) }
             }
         val assetDownloadUrl = asset?.optString("browser_download_url")?.takeIf { it.isNotBlank() }
         val downloadUrl = item.optString("download_url").takeIf { !item.isNull("download_url") && it.isNotBlank() }

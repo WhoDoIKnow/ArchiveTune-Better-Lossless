@@ -1017,11 +1017,11 @@
     <string name="app_update_title">App update</string>
     <string name="app_update_not_checked">Check for updates to see the latest release.</string>
     <string name="app_update_checking">Checking for updates</string>
-    <string name="app_update_checking_description">Looking for the latest ArchiveTune release.</string>
+    <string name="app_update_checking_description">Looking for the latest ArchiveTune X release.</string>
     <string name="app_update_available">A fresh release is ready</string>
     <string name="app_update_required">Update required</string>
-    <string name="app_update_required_description">This version is at least two stable releases behind. Update ArchiveTune to continue.</string>
-    <string name="app_update_required_notice">Update ArchiveTune to continue.</string>
+    <string name="app_update_required_description">This version is at least two stable releases behind. Update ArchiveTune X to continue.</string>
+    <string name="app_update_required_notice">Update ArchiveTune X to continue.</string>
     <string name="app_update_available_description">See what’s changed, then update when you’re ready.</string>
     <string name="app_update_current">All caught up</string>
     <string name="app_update_empty">No release published yet</string>
@@ -1058,7 +1058,7 @@
     <string name="app_update_install_failed">Android couldn’t open the installer. You can try installing the downloaded APK again.</string>
     <string name="app_update_install_failed_title">Couldn’t open the installer</string>
     <string name="app_update_permission_title">Allow app installation</string>
-    <string name="app_update_permission_required">Allow ArchiveTune to install apps in Android settings, then try installing again.</string>
+    <string name="app_update_permission_required">Allow ArchiveTune X to install apps in Android settings, then try installing again.</string>
     <string name="app_update_open_release_failed">The release page couldn’t open. Check that a browser is available and try again.</string>
     <string name="app_update_open_release_failed_title">Couldn’t open the release</string>
     <string name="update_text">Update</string>
@@ -1189,7 +1189,7 @@
     <string name="update_notification_channel_name">App Updates</string>
     <string name="update_notification_channel_desc">Notifications for new app updates</string>
     <string name="update_notification_title">Update Available</string>
-    <string name="update_notification_text">ArchiveTune %s is now available</string>
+    <string name="update_notification_text">ArchiveTune X %s is now available</string>
     <string name="download">Download</string>
     <string name="downloads">Downloads</string>
     <string name="download_in_progress">In progress</string>
@@ -1253,14 +1253,14 @@
         <item quantity="one">%d selected download will stop and its partial file will be deleted.</item>
         <item quantity="other">%d selected downloads will stop and their partial files will be deleted.</item>
     </plurals>
-    <string name="permissions_title">Allow ArchiveTune to work best</string>
+    <string name="permissions_title">Allow ArchiveTune X to work best</string>
     <string name="permissions_subtitle">We use a few permissions to play and manage your music reliably. You can change these anytime in system settings.</string>
     <string name="permission_storage_title">Storage access</string>
     <string name="permission_storage_desc">Required to read your downloaded and local audio files for playback.</string>
     <string name="permission_status_allowed">Allowed</string>
     <string name="next">Next</string>
     <string name="allow">Allow</string>
-    <string name="onboarding_welcome_title">Welcome to ArchiveTune</string>
+    <string name="onboarding_welcome_title">Welcome to ArchiveTune X</string>
     <string name="onboarding_welcome_subtitle">Stream music and listen to your local collection.</string>
     <string name="onboarding_permissions_title">Choose your access</string>
     <string name="onboarding_permissions_subtitle">Every permission is optional. Choose what to allow now, or continue and decide later.</string>
@@ -1298,7 +1298,7 @@
     <string name="onboarding_permission_audio_settings_title">Audio settings and vibration</string>
     <string name="onboarding_permission_audio_settings_desc">Adjust playback audio behavior and provide light touch feedback.</string>
     <string name="onboarding_permission_app_installation_title">App installation</string>
-    <string name="onboarding_permission_app_installation_desc">Install downloaded APK updates from ArchiveTune.</string>
+    <string name="onboarding_permission_app_installation_desc">Install downloaded APK updates from ArchiveTune X.</string>
     <string name="onboarding_permission_bluetooth_scan_title">Bluetooth scan</string>
     <string name="onboarding_permission_bluetooth_scan_desc">Discover Cast and nearby playback devices.</string>
     <string name="onboarding_community_github_desc">Star the repository and follow releases.</string>

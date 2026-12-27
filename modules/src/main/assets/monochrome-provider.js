@@ -956,25 +956,45 @@ async function fetchPlayGrant(host, trackId, query, token) {
 
 function buildStreamResult(data, streamUrl, query, requestedQuality) {
     const format = cleanText(data.format || data.codec || '').toLowerCase();
-    const lossless = data.lossless === true || format.indexOf('flac') >= 0 || query === 'lossless';
-    const mimeType = lossless
-        ? 'audio/flac'
-        : format.indexOf('mp4') >= 0 || format.indexOf('aac') >= 0
-          ? 'audio/mp4'
-          : format.indexOf('mpeg') >= 0 || format.indexOf('mp3') >= 0
-            ? 'audio/mpeg'
-            : 'audio/flac';
+    const isFlac = format.indexOf('flac') >= 0 || (data.lossless === true && format.length === 0);
+    const lossless = data.lossless === true || isFlac;
+    let mimeType;
+    let codecs;
+    if (isFlac) {
+        mimeType = 'audio/flac';
+        codecs = 'flac';
+    } else if (format.indexOf('mp4') >= 0 || format.indexOf('aac') >= 0 || format.indexOf('m4a') >= 0) {
+        mimeType = 'audio/mp4';
+        codecs = format || 'aac';
+    } else if (format.indexOf('mpeg') >= 0 || format.indexOf('mp3') >= 0) {
+        mimeType = 'audio/mpeg';
+        codecs = 'mp3';
+    } else if (format.indexOf('ogg') >= 0 || format.indexOf('opus') >= 0) {
+        mimeType = 'audio/ogg';
+        codecs = format || 'opus';
+    } else if (format.indexOf('wav') >= 0) {
+        mimeType = 'audio/wav';
+        codecs = 'pcm';
+    } else if (lossless) {
+        mimeType = 'audio/flac';
+        codecs = 'flac';
+    } else {
+        // Unknown lossy format: let ExoPlayer sniff it instead of forcing a FLAC decoder.
+        mimeType = 'application/octet-stream';
+        codecs = format;
+    }
     const nowSec = Math.floor(Date.now() / 1000);
     const exp = Number(data.exp);
     const expiresInSeconds =
         Number.isFinite(exp) && exp > nowSec ? Math.max(30, Math.min(3600, Math.round(exp - nowSec))) : 300;
+    const quality = cleanText(data.quality).toUpperCase();
     const output = {
         streamUrl,
         headers: audioHeaders(),
         provider: 'Monochrome',
-        variant: requestedQuality || (query === 'lossless' ? 'HI_RES_LOSSLESS' : query.toUpperCase()),
+        variant: quality || (lossless ? requestedQuality || 'LOSSLESS' : 'HIGH'),
         mimeType,
-        codecs: format || (mimeType === 'audio/flac' ? 'flac' : ''),
+        codecs,
         expiresInSeconds,
     };
     if (!output.codecs) delete output.codecs;
