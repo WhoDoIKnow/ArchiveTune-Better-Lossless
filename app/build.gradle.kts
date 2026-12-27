@@ -67,8 +67,8 @@ android {
     applicationId = "moe.rukamori.archivetune"
         minSdk = 26
         targetSdk = 37
-        versionCode = 145
-        versionName = "16.1.1"
+        versionCode = 146
+        versionName = "16.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -134,21 +134,6 @@ android {
                 ?: githubRepo
         buildConfigField("String", "RELEASE_GITHUB_OWNER", releaseGithubOwner.asBuildConfigString())
         buildConfigField("String", "RELEASE_GITHUB_REPO", releaseGithubRepo.asBuildConfigString())
-        
-        externalNativeBuild {
-            cmake {
-                cFlags("-ffile-prefix-map=${rootProject.projectDir}=.")
-                cppFlags("-ffile-prefix-map=${rootProject.projectDir}=.")
-                arguments("-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--build-id=none")
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
     }
 
     flavorDimensions += listOf("distribution", "device", "abi")
